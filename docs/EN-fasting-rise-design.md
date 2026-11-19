@@ -44,7 +44,8 @@ Add a third daytime state:
 |---|---|---|
 | `EN: Off` | outside EN, not started | overnight rules, as today |
 | `EN: Fasting (steps 07:08)` (new) | EN is on, nothing eaten today | a short rise is treated as hormones, not food |
-| `EN: Eaten (ENW 11:30)` | EN is on, a meal was logged today | normal EN daytime rules, as today |
+| `EN: Eating (26/90m @ 1.15x)` | an ENW is running | ENW dosing, as today |
+| `EN: Eaten (ENW ended 35m ago)` or `EN: Eaten (bolus 07:15)` | EN is on, a meal was logged today, no ENW running | normal EN daytime rules, as today |
 
 The state is shown in the reason even when the setting is off. Only the dosing needs the setting.
 "Fasting" was chosen over "Awake": with autostart the loop does not know she is up, but it always
@@ -130,10 +131,12 @@ In the example: request about 0.38 U, SMB about 0.19 U.
 
 ## 6. Reason text
 
-- EN status: `EN: Off`, `EN: Fasting (steps 07:08)` / `EN: Fasting (> 04:00)`, `EN: Eaten (ENW 11:30)`.
-- `• EN:` note: `Fasting rise` when the state lowered the request, for example
-  `insulinReq 0.66U→0.38U ... • EN: Fasting rise`. The `0.66U` stays visible so the stock request
-  can still be compared.
+- EN status: `EN: Off`, `EN: Fasting (steps 07:08)` / `EN: Fasting (> 04:00)`, `EN: Eating (26/90m @ 1.15x)`,
+  `EN: Eaten (ENW ended 35m ago)` / `EN: Eaten (bolus 07:15)`. The ENW status is part of this text, there
+  is no separate `ENW:` field.
+- `• EN:` note: `Fasting rise` whenever the fasting rule is active, for example
+  `insulinReq: 0.66U→0.38U, ... • EN: Fasting rise`. insulinReq is shown on every dosing run, and the
+  `0.66U` stays visible so the stock request can still be compared.
 - When negative IOB was removed, add it to the note: `Fasting rise, IOB<0 ignored (-0.45U)`.
 
 ## 7. Where the code goes
@@ -159,7 +162,7 @@ In the example: request about 0.38 U, SMB about 0.19 U.
 ## 9. Known limits of the first build
 
 - A record-only bolus or rescue carbs above the trigger amounts still start an ENW (old behaviour).
-  During that ENW the dosing is ENW dosing, and the reason can show `Fasting` together with `ENW: On`.
+  During that ENW the dosing is ENW dosing, and the reason shows `Eating`.
 - A manual EN temp target counts as a meal only while it is running.
 
 ## 10. Open questions

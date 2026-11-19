@@ -1190,9 +1190,17 @@ class DetermineBasalEN(
         rT.reason.append("; ")
 
         // Eating Now Reason
-        // Base EN state: Off, Fasting (with what started EN, e.g. "steps 04:32") or Eaten (with the first meal, e.g. "ENW 11:30")
+        // EN state, which also holds the ENW status:
+        //   Off, Fasting (what started EN, e.g. "steps 04:32"),
+        //   Eating (ENW running: run time/duration and profile scale, e.g. "26/90m @ 1.15x"),
+        //   Eaten (how long ago the last ENW ended, or the first meal when no ENW ended today).
+        // "Eating" uses the same ENWActive check as the dosing, so the label matches the dosing mode.
+        val enwRunning = "${enConfig.ENWRunTime}/${enConfig.ENWDuration}m @ ${enConfig.enwProfileScalePct}x"
         val enState = when {
+            !enConfig.ENActive && ENWActive -> "Off (ENW $enwRunning)"
             !enConfig.ENActive              -> "Off"
+            ENWActive                       -> "Eating ($enwRunning)"
+            ENWEndedAgoMins > 0             -> "Eaten (ENW ended ${ENWEndedAgoMins}m ago)"
             enConfig.ENFirstMeal != null    -> "Eaten (${enConfig.ENFirstMeal})"
             enConfig.ENStartCause != null   -> "Fasting (${enConfig.ENStartCause})"
             else                            -> "Fasting"
@@ -1201,15 +1209,6 @@ class DetermineBasalEN(
 
         // Phone steps since the most recent EN start time (only when step counting is on)
         enConfig.stepsSinceStart?.let { rT.reason.append(if (it < 0) "Steps: n/a, " else "Steps: $it, ") }
-
-        // Determine the ENW status string
-        val enwStatus = when {
-            ENWActive -> "On ${enConfig.ENWRunTime}/${enConfig.ENWDuration}m @ ${enConfig.enwProfileScalePct}x"
-            ENWEndedAgoMins > 0 -> "Off ${enConfig.ENWDuration}m ${ENWEndedAgoMins}m ago"
-            else -> "Off"
-        }
-        // append the total ENW status
-        rT.reason.append("ENW: $enwStatus, ")
 
         // show ENWIOB if it meets the threshold
         if (enConfig.ENWNetIOB > 0 || ENWActive && enConfig.ENWNetIOBMax > 0) {
