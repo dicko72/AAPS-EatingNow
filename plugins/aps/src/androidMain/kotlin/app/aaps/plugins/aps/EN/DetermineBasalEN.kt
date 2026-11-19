@@ -1549,9 +1549,19 @@ class DetermineBasalEN(
             insulinReq = round(insulinReq, 3)
             rT.insulinReq = insulinReq
 
+            // insulinReq transparency, shown on every dosing run (SMB or temp only): AAPS request → EN request → final.
+            // A step is left out when it is the same as the next one.
+            rT.reason.apply {
+                append("insulinReq: ")
+                if (insulinReqOrig != insulinReqENW) append(insulinReqOrig).append("U→")
+                if (insulinReqENW != insulinReq) append(insulinReqENW).append("U→")
+                append(insulinReq).append("U, ")
+            }
+
             // Decisive-reason note (appended last via done()): the ONE reason insulinReq diverged from the
             // plain baseline correction.
             //   • a hard ceiling (Max IOB / ENW IOB) bound the dose → name it, it's the binding limit; else
+            //   • the fasting rule is active → always named, also when the dose is the same as AAPS; else
             //   • stuck high outside a meal → the resistance context: duration, budget used/cap, ISF gain as a %
             //     (used = IOB above a plain correction; factual — budget may still have room, so no "over budget" claim); else
             //   • a driver delivered above baseline → name it; else nothing.
@@ -1559,7 +1569,7 @@ class DetermineBasalEN(
             val withheld = round(topAsk - insulinReq, 2)      // how much the binding cap held back
             changeReason = when {
                 restraint.isNotEmpty() && withheld > 0.05 -> "$restraint capped"   // Max IOB capped / ENW IOB capped
-                isFastingRule && baselineReq - insulinReq > 0.05 ->
+                isFastingRule ->
                     if (fastingIobIgnored < 0.0) "Fasting rise, IOB<0 ignored (${fastingIobIgnored}U)" else "Fasting rise"
                 enConfig.minutesHigh > 0 && !ENWActive ->
                     "Resistance ${enConfig.minutesHigh}m, budget (${round(resistanceBudgetUsed, 2)}/${round(resistanceBudget, 2)}U) ISF ${round(resistanceGain * 100)}%"
@@ -1657,23 +1667,14 @@ class DetermineBasalEN(
                     durationReq = 30
                 }
 
-                // show insulinReq original value with actual restricted
-                rT.reason.apply {
-                    append(" insulinReq ")
-                    if (insulinReqOrig != insulinReq) append(insulinReqOrig).append("U→")
-                    if (insulinReqENW != insulinReq) append(insulinReqENW).append("U→")
-                    append(insulinReq).append('U')
-                }
-
+                val smbNotes = mutableListOf<String>()
                 if (microBolus >= maxBolus || maxBolus > maxBolusAAPS) { // if the maxBolus has increased due to EN
-                    rT.reason.append("; $ENmaxBolusType maxBolus $maxBolus")
+                    smbNotes.add("$ENmaxBolusType maxBolus $maxBolus")
                 }
-
-
                 if (durationReq > 0) {
-                    rT.reason.append("; setting ${durationReq}m low temp of ${smbLowTempReq}U/h")
+                    smbNotes.add("setting ${durationReq}m low temp of ${smbLowTempReq}U/h")
                 }
-                rT.reason.append(". ")
+                if (smbNotes.isNotEmpty()) rT.reason.append(smbNotes.joinToString("; ")).append(". ")
 
                 // seconds since last bolus
                 val lastBolusAge = (systemTime - iob_data.lastBolusTime) / 1000.0
