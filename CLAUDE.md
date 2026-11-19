@@ -420,6 +420,13 @@ its own permission (it wipes the app). When asked:
 - Use redirect-not-pipe for any gradle build/test so the real exit code shows (see caveat above).
 - Ask connected devices are test devices.
 
+## Eating Now (EN) user guide
+
+- `docs/EatingNow.md` explains EN to users: states, dosing per state, settings and the loop reason.
+  **A change to EN dosing, an EN setting or the EN reason text updates that page in the same commit.**
+- When the user asks for a Discord update, add the same list as a new block at the top of its
+  "Changes" section, with the commit range.
+
 ## Project Info
 
 - Android project (AndroidAPS - open source artificial pancreas system)

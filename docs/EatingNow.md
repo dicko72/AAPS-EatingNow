@@ -1,0 +1,181 @@
+# Eating Now (EN)
+
+Eating Now is an APS plugin for AAPS, like OpenAPS SMB. This branch (`LATEST-V4.0.0`) is stock
+AAPS v4.0.0 with EN added. This page explains what EN does differently from stock AAPS, what each
+setting does, and how to read the loop reason.
+
+**Always check your settings and limits after an update.** EN can give more insulin than stock AAPS
+around meals. Max IOB, max bolus and the other AAPS safety limits still apply.
+
+Keep this page up to date: a change to EN dosing, settings or reason text updates this page in the
+same commit.
+
+## 1. What is different from stock AAPS
+
+- **EN is its own APS plugin.** Select it in Config Builder in place of OpenAPS SMB. Its dosing is
+  based on the OpenAPS SMB algorithm.
+- **Daytime and overnight.** EN is on between the start and end time, once something has started it
+  (see section 2). Outside those hours, or before it starts, EN is "Off" and doses close to stock
+  AAPS.
+- **Eating Now Window (ENW).** A meal opens a window with stronger dosing: larger SMBs, a faster temp
+  basal, an optional prebolus and optional profile scaling. The window has its own IOB limit.
+- **Resistance.** When BG is stuck high outside a window, EN can give more insulin, limited by an IOB
+  budget.
+- **ISF scaling** (optional). ISF changes with BG, similar to Dynamic ISF.
+- **Phone steps** (optional). The phone can count steps and start EN in the morning.
+- **Fasting rise** (optional). Before the first meal of the day, a rise is dosed carefully.
+- **More in the loop reason.** EN state, iReqBG, insulinReq and the reason for the dose are shown on
+  every run.
+- **AAPSClient.** A client with the Admin role can see and change all EN settings. The master and the
+  client must both run this build.
+
+## 2. When EN is on
+
+EN is on inside the start and end time, once one of these has happened since the start time today:
+
+- an ENW temp target was set
+- carbs of at least "Start ENW with COB" were entered (and "Ignore COB" is off)
+- a pump bolus of at least "Start ENW with manual bolus" was given
+- "Autostart EN" is on
+- the phone steps passed "Steps to start EN"
+
+A high temp target (above the profile target) stops EN, unless an ENW is running.
+
+## 3. EN states and how dosing differs
+
+The loop reason shows the state as `EN: ...`.
+
+| State | Shown as | When |
+|---|---|---|
+| Off | `EN: Off` | outside EN hours, or EN not started yet |
+| Fasting | `EN: Fasting (steps 07:08)` or `EN: Fasting (> 04:00)` | EN is on, nothing eaten yet today |
+| Eating | `EN: Eating (26/90m @ 1.15x)` | an ENW is running (26 of 90 minutes, profile scaled 115%) |
+| Eaten | `EN: Eaten (ENW ended 35m ago)` or `EN: Eaten (bolus 07:15)` | a meal was eaten today, no ENW running |
+
+A meal is an ENW, a pump bolus of at least the bolus trigger, or carbs entered while BG was at or
+above target. Record-only boluses and rescue carbs (entered below target) do not count.
+
+### How an ENW starts and ends
+
+An ENW starts with an Eating Now temp target, a temp target at the profile target, carbs of at least
+"Start ENW with COB", or a bolus of at least "Start ENW with manual bolus". It lasts "EN Window
+Duration" minutes (or the length of the temp target). Windows that overlap join into one.
+
+### Dosing for a rise in each state
+
+| | Eating (ENW running) | Eaten / Fasting | Fasting with the fasting rule on | Off |
+|---|---|---|---|---|
+| Reacts to | almost any rise | a fast rise (delta above 6-7 mg/dL, about 0.35 mmol/L) or a UAM+ rise | same as Eaten | a fast rise, no UAM+ |
+| BG used for the dose | the highest UAM prediction (UAM+), else the higher of BG and eventual BG | an average of predictions, or eventual BG for UAM+ | the lowest IOB prediction, never above stock AAPS | stock AAPS |
+| ISF | scaled (if ISF scaling is on) | scaled (if on) | profile ISF | scaled (if on) |
+| SMB size | the EN maxBolus settings | stock AAPS maxBolus | stock AAPS maxBolus | stock AAPS maxBolus |
+| SMB amount | the full insulinReq | half the insulinReq | half the insulinReq | half the insulinReq |
+| Temp basal | 4x insulinReq for a meal rise (over ~15 min), else 2x | 2x insulinReq (over ~30 min) | 2x insulinReq | 2x insulinReq |
+| Limit | ENW max units (IOB in the window) | resistance budget, never below stock AAPS | resistance budget, can be below stock AAPS | resistance budget (1h of basal) |
+
+Notes:
+
+- **When the ENW max units are used up,** the window falls back to stock AAPS dosing (stock BG choice
+  and stock maxBolus).
+- **After the window ends,** dosing is much more careful. A late rise (for example fat or protein) gets
+  stock maxBolus and a 2x temp basal. If late rises are under-dosed, look at the window duration and
+  ENW max units first.
+- **Prebolus:** with a prebolus temp target, the prebolus is given as one SMB in the first 10 minutes
+  of the window, up to the AAPS max bolus.
+- **Stuck high (resistance):** when BG stays above the high BG threshold, is not falling and no window
+  is running, EN can dose on the current BG with a stronger ISF. The extra IOB is limited to about
+  1.5 x the insulin peak time of basal (1 hour of basal when EN is off).
+- **SMB below a BG limit:** with no window running, no SMB is given while BG is below target plus the
+  daytime limit. When EN is off, the overnight limit also applies.
+
+## 4. Settings
+
+### EN General
+
+| Setting | Default | What it does |
+|---|---|---|
+| Start Time | 9 | Hour (24h) when EN hours start. |
+| End Time | 17 | Hour (24h) when EN hours end. |
+| Autostart EN | off | Turn EN on at the start time without waiting for a meal. |
+| Count phone steps | off | Count steps with the phone and show them in the reason. Asks for the activity permission. Steps are counted on the master phone only. |
+| Steps to start EN | 0 (off) | Start EN when the steps since the start time pass this number. Needs "Count phone steps". |
+| Ignore UAM prediction when fasting | off | Before the first meal, dose a rise on the IOB prediction only, with profile ISF and no negative IOB. **Only turn on if every meal is logged with an ENW or a pump bolus,** or the first meal may get too little insulin. |
+| Overnight SMB Restriction | 0 | No SMB outside EN hours while BG is below target plus this. |
+| Daytime SMB Restriction | 0 | No SMB while no window is running and BG is below target plus this. |
+| Ignore COB | off | Ignore COB predictions, and carbs do not start EN or a window. Useful with rescue carbs. |
+| ISF Scaling | off | ISF changes with BG, anchored at the profile ISF at target. Turns off Dynamic ISF. |
+| High BG Threshold | 0 (off) | BG above target plus this counts as high, for resistance and UAM+. |
+
+### ENW (Eating Now Window)
+
+| Setting | Default | What it does |
+|---|---|---|
+| EN Window Duration | 15 min | How long a window lasts. 0 = no window. |
+| Profile Scaling During ENW | 100% | Scale CR and ISF during the window, like a profile switch. |
+| ENW SMB % | 100 | Shown in the plugin values. Not used in the dosing at the moment. |
+| COB maxBolus | 0 | Max SMB in the window when the COB prediction leads. 0 = stock maxBolus. |
+| UAM maxBolus | 0 | Max SMB in the window when the UAM prediction leads. 0 = stock maxBolus. |
+| ENW max units | 0 | Max insulin in the window. When reached, the window uses stock dosing. |
+| PreBolus | 0 | Prebolus given with a prebolus temp target. |
+| UAM+ maxBolus | 0 (off) | Max SMB for a fast rise in the window. 0 turns UAM+ off. |
+| Allow UAM maxBolus when ENWNetIOBMax is insufficient | off | Allow the UAM+ maxBolus for a confident fast rise when ENW max units are used up. |
+| Start ENW with manual bolus | 0 (off) | A pump bolus of this size or more starts a window. |
+| Start ENW with COB | 0 (off) | Carbs of this amount or more start a window. |
+
+## 5. Reading the loop reason
+
+Example:
+
+```
+EN: Eating (26/90m @ 1.15x), Steps: 2482, ENW-IOB: 3.10/4.0, PeakIOB: 50m 104%,
+iReqBG: 9.8→11.6, insulinReq: 1.2U→2.4U, Microbolusing 1.5U. • EN: UAM+
+```
+
+| Part | Meaning |
+|---|---|
+| `EN: ...` | EN state, see section 3. |
+| `Steps: 2482` | Phone steps since the start time. `n/a` = the counter cannot run. |
+| `ENW-IOB: 3.10/4.0` | Insulin given in the window / ENW max units. |
+| `PeakIOB: 50m 104%` | When the insulin activity peaks (minutes from now, `Now`, or minus = past), and how strong it is. |
+| `iReqBG: 9.8→11.6` | BG used for the dose: stock AAPS → EN. One value when they are the same. |
+| `insulinReq: 1.2U→2.4U` | Insulin needed: stock AAPS → EN → after limits. Steps that are the same are left out. |
+| `max_iob 5` | Max IOB limited the dose. |
+| `ENW-UAM+ maxBolus 2` | An EN maxBolus was used for the SMB. |
+| `• EN: ...` | The one reason the dose differs from stock AAPS, see below. |
+
+`• EN:` notes:
+
+| Note | Meaning |
+|---|---|
+| `Max IOB capped` / `ENW IOB capped` | That limit held the dose back. |
+| `Fasting rise` | The fasting rule is active. With `IOB<0 ignored (-0.3U)` when negative IOB was set to zero. |
+| `Resistance 45m, budget (0.8/1.9U) ISF 115%` | Stuck high for 45 minutes, resistance IOB used / budget, ISF strength. |
+| `Prebolus`, `Meal rise`, `UAM+`, `High correction` | What gave more than stock AAPS. |
+| `No change` | The dose is the same as stock AAPS. |
+
+## 6. Changes
+
+Newest first. Each block matches a Discord update.
+
+### e002156d → 45dc36cf (not posted yet)
+
+- Loop reason shows the EN state as Fasting / Eating / Eaten, with the ENW status inside it.
+
+### 0a90f814 → e002156d
+
+- Count phone steps. Steps since the EN start time are shown in the loop reason.
+- Start EN when phone steps pass a limit ("Steps to start EN").
+- Loop reason shows what started EN.
+- New setting "Ignore UAM prediction when fasting" (off by default).
+- Loop reason shows the EN state, iReqBG and insulinReq on every dosing run.
+- AAPSClient can see and change all EN settings.
+
+### 0a90f814
+
+- Show basal rate and time remaining in the TBR chip.
+- Eating Now settings grouping.
+- Show EN values on the APS run screen.
+- Optional treatment history in a sheet within settings.
+- Improved resistance safety using the IOB value.
+- Always show insulinReq (bugfix).
+- Give the prebolus without the resistance safety clamp (bugfix).
