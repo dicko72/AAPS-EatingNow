@@ -88,6 +88,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.max
@@ -647,6 +648,20 @@ open class ENPlugin(
         }
         val minutesHigh = ((now - highSinceTime) / 60_000L).toInt()
 
+        // Count the falling 5-minute steps in the last 30 minutes, for Hold basal.
+        // Takes the reading nearest to every 5 minutes back from the newest one.
+        // null = the newest reading is old or a reading is missing; then Hold basal is not used.
+        val fallingSteps30m: Int? = run {
+            val newest = recentBg.firstOrNull() ?: return@run null
+            if (now - newest.timestamp > T.mins(10).msecs()) return@run null
+            val points = (0..6).map { step ->
+                val at = newest.timestamp - T.mins(5L * step).msecs()
+                recentBg.filter { abs(it.timestamp - at) <= T.secs(150).msecs() }
+                    .minByOrNull { abs(it.timestamp - at) } ?: return@run null
+            }
+            points.zipWithNext().count { (newer, older) -> newer.value < older.value }
+        }
+
         // Past insulin activity summit — same computation the Overview activity line plots.
         // Telemetry for the signed peak timeline (−y) and waveLive calibration; NOT used for dosing yet.
         var pastPeakTime = now
@@ -744,6 +759,7 @@ open class ENPlugin(
             useISFscaler = useISFscaler,
             highBGthreshold = preferences.get(DoubleKey.highBGthreshold) + normalTargetBG,
             minutesHigh = minutesHigh,
+            fallingSteps30m = fallingSteps30m,
             pastPeakAgoMins = pastPeakAgoMins,
             pastPeakActivity = Round.roundTo(pastPeakActivity, 0.0001),
             normalTargetBG = normalTargetBG,

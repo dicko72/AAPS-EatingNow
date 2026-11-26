@@ -21,6 +21,8 @@ same commit.
   basal, an optional prebolus and optional profile scaling. The window has its own IOB limit.
 - **Resistance.** When BG is stuck high outside a window, EN can give more insulin, limited by an IOB
   budget.
+- **Hold basal at a high.** When EN is on, BG is high, BG is not falling steadily and the predicted
+  low is still far away, EN keeps the scheduled basal instead of a zero temp.
 - **ISF scaling** (optional). ISF changes with BG, similar to Dynamic ISF.
 - **Phone steps** (optional). The phone can count steps and start EN in the morning.
 - **Fasting rise** (optional). Before the first meal of the day, a rise is dosed carefully.
@@ -85,6 +87,19 @@ Notes:
 - **Stuck high (resistance):** when BG stays above the high BG threshold, is not falling and no window
   is running, EN can dose on the current BG with a stronger ISF. The extra IOB is limited to about
   1.5 x the insulin peak time of basal (1 hour of basal when EN is off).
+- **Hold basal:** with no carbs entered, the prediction expects a rise to stop soon, so it often
+  predicts a low from the insulin on board while BG is still high. Stock AAPS then sets a zero or low
+  temp. EN keeps the scheduled basal instead (no SMB) while all of these are true:
+  - EN is on (not overnight, not with a high temp target, not before EN has started)
+  - BG is above the high BG threshold
+  - the prediction stays above the low threshold for the insulin peak time + 15 minutes or more
+    (90 minutes with a peak of 75). The held basal then does not have its peak effect at the low.
+  - BG is not falling steadily: fewer than 5 of the last 6 five-minute steps are falling. One or two
+    sharp drops do not stop the hold, because a flat high often follows them.
+  - there is a reading for every 5 minutes of the last 30 minutes
+
+  Every run checks again. When one of these stops being true, the normal zero temp is set. The reason
+  then shows `no hold basal (...)` with the cause.
 - **SMB below a BG limit:** with no window running, no SMB is given while BG is below target plus the
   daytime limit. When EN is off, the overnight limit also applies.
 
@@ -151,11 +166,22 @@ iReqBG: 9.8→11.6, insulinReq: 1.2U→2.4U, Microbolusing 1.5U. • EN: UAM+
 | `Fasting rise` | The fasting rule is active. With `IOB<0 ignored (-0.3U)` when negative IOB was set to zero. |
 | `Resistance 45m, budget (0.8/1.9U) ISF 115%` | Stuck high for 45 minutes, resistance IOB used / budget, ISF strength. |
 | `Prebolus`, `Meal rise`, `UAM+`, `High correction` | What gave more than stock AAPS. |
+| `Hold basal` | BG is high, not falling steadily, and the predicted low is far away, so the scheduled basal runs instead of a zero or low temp. The text before it says how long BG is predicted to stay above the low threshold, and how many of the last 6 five-minute steps were falling (`falling 3/6`). |
+
+When a hold was possible by the prediction but a safeguard stopped it, the reason shows
+`no hold basal (falling 5/6)`, `no hold basal (EN off)` or `no hold basal (BG data missing)`, and the
+normal zero temp runs.
 | `No change` | The dose is the same as stock AAPS. |
 
 ## 6. Changes
 
 Newest first. Each block matches a Discord update.
+
+### bb93363c → (not committed yet)
+
+- At a high BG, keep the scheduled basal instead of a zero temp (`• EN: Hold basal`). Only when EN is
+  on, BG is not falling steadily (fewer than 5 of the last 6 steps falling) and the predicted low is
+  at least the insulin peak + 15 minutes away.
 
 ### e002156d → 45dc36cf (not posted yet)
 

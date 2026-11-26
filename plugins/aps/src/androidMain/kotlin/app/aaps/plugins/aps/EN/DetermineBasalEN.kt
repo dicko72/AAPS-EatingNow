@@ -36,6 +36,14 @@ class DetermineBasalEN(
     private val fabricPrivacy: FabricPrivacy
 ) {
 
+    private companion object {
+        // Hold basal ends this long after the insulin peak before the predicted low,
+        // so the basal it keeps does not have its peak effect at the low
+        const val HOLD_BASAL_PEAK_MARGIN_MINS = 15
+        // Hold basal stops when this many of the last 6 five-minute BG steps are falling (a steady fall)
+        const val HOLD_BASAL_MAX_FALLING_STEPS = 5
+    }
+
     private val consoleError = mutableListOf<String>()
     private val consoleLog = mutableListOf<String>()
 
@@ -1088,27 +1096,16 @@ class DetermineBasalEN(
         val minSafeIsf = profile.sens * 0.4
 
         // ISF Scaling similar to dynamic ISF but using profile target BG ISF as the anchor
-        if (useISFscaler && !isHighTempSet) {
+        fun scaledIsf(forBg: Double): Double {
             // Prevent divide-by-zero or math errors with extremely low BGs
-            val safeBG = max(40.0, insulinReqBG)
+            val safeBG = max(40.0, forBg)
             val insVal = profile.insulinDivisor
-
-            // Apply scaling
-            val sensBGScaler = ln((safeBG / insVal) + 1.0)
-            val sensNormalTargetScaler = ln((target_bg / insVal) + 1.0)
-
-            // Calculate the base ISF from the normal log curve
-            val baseAdaptiveISF = (profile.sens / sensBGScaler) * sensNormalTargetScaler
-
-            // Calculate how much the ISF was supposed to change, then multiply it
-            future_sens = baseAdaptiveISF
-
+            // The base ISF from the normal log curve
+            val baseAdaptiveISF = (profile.sens / ln((safeBG / insVal) + 1.0)) * ln((target_bg / insVal) + 1.0)
             // Prevent the algorithm from giving you too much or too little insulin
-            val maxSafeIsf = profile.sens * 1.5
-
-            future_sens = future_sens.coerceIn(minSafeIsf, maxSafeIsf)
-            future_sens = round(future_sens, 1)
+            return round(baseAdaptiveISF.coerceIn(minSafeIsf, profile.sens * 1.5), 1)
         }
+        if (useISFscaler && !isHighTempSet) future_sens = scaledIsf(insulinReqBG)
 
         // make ISF stronger when resistant, but never stronger than the safe floor
         if (isAuthorisedResistance) future_sens = max(min(sens, future_sens) / resistanceGain, minSafeIsf)
@@ -1296,6 +1293,44 @@ class DetermineBasalEN(
             rT.reason.append("$carbsReq add\'l carbs req w/in ${minutesAboveThreshold}m; ")
         }
 
+        // Hold basal at a high BG. The predicted low below comes mostly from insulin on board: with no COB,
+        // UAM expects the rise to stop soon. While BG is above the high BG threshold and the prediction itself
+        // stays above the LGS threshold for the insulin peak + 15m or more, there is time to react on a later run.
+        // So keep the scheduled basal (no zero or low temp, no SMB) instead of taking insulin away now.
+        // Every run checks again: a real fall makes minutesAboveThreshold shorter, and then the normal LGS runs.
+        // Safeguards, each one falls back to stock:
+        // - EN must be on: no hold overnight, with a high temp target or before EN has started.
+        // - No hold in a steady fall: 5 or more of the last 6 five-minute steps falling. One or two sharp
+        //   drops do not count, because those are often followed by a flat high.
+        // - No hold when a reading is missing in the last 30 minutes (fallingSteps30m is null).
+        val holdBasalMins = enConfig.insulinPeakMins + HOLD_BASAL_PEAK_MARGIN_MINS
+        val fallingSteps30m = enConfig.fallingSteps30m
+        val isHoldBasalTime = highBGthresholdActive && minutesAboveThreshold >= holdBasalMins
+        val isSteadyFall = fallingSteps30m == null || fallingSteps30m >= HOLD_BASAL_MAX_FALLING_STEPS
+        val isHoldBasal = isHoldBasalTime && ENActive && !isSteadyFall
+        // Tell why a hold was not used, so real loop runs can be checked
+        fun noHoldReason() {
+            if (!isHoldBasalTime || isHoldBasal) return
+            val why = when {
+                !ENActive              -> "EN off"
+                fallingSteps30m == null -> "BG data missing"
+                else                   -> "falling $fallingSteps30m/6"
+            }
+            rT.reason.append(", no hold basal ($why)")
+        }
+        fun holdBasal(separator: String = ", but "): RT {
+            rT.reason.append("${separator}BG high and predicted above ${convert_bg(threshold)} for ${minutesAboveThreshold}m, falling ${fallingSteps30m}/6: keep basal")
+            val result = if (currenttemp.duration > 15 && round_basal(basal) == round_basal(currenttemp.rate)) {
+                rT.reason.append(", temp ${currenttemp.rate} ~ req ${round(basal, 2).withoutZeros()}U/hr. ")
+                rT
+            } else {
+                rT.reason.append("; setting current basal of ${round(basal, 2)} as temp. ")
+                setTempBasal(basal, 30, profile, rT, currenttemp)
+            }
+            result.reason.append("  • EN: Hold basal")
+            return result
+        }
+
         // don't low glucose suspend if IOB is already super negative and BG is rising faster than predicted
         if (bg < threshold && iob_data.iob < -profile.current_basal * 20 / 60 && minDelta > 0 && minDelta > expectedDelta) {
             rT.reason.append("IOB ${iob_data.iob} < ${round(-profile.current_basal * 20 / 60, 2)}")
@@ -1304,6 +1339,8 @@ class DetermineBasalEN(
             // Standard LGS logic only runs if NO authorisation is active
         } else if ((bg < threshold || minGuardBGEN < threshold) && !ENWActive) {
             rT.reason.append("minGuardBG " + convert_bg(minGuardBG) + " < " + convert_bg(threshold))
+            if (isHoldBasal) return holdBasal()
+            noHoldReason()
             bgUndershoot = target_bg - minGuardBG
             val worstCaseInsulinReq = bgUndershoot / sens
             var durationReq = round(60 * worstCaseInsulinReq / profile.current_basal)
@@ -1323,6 +1360,8 @@ class DetermineBasalEN(
 
         if (eventualBG < min_bg && !isAuthorisedMealRise && !UAMplusConfidence && !isAuthorisedResistance) { // if eventual BG is below target, but not prebolusing or high-rising
             rT.reason.append("Eventual BG ${convert_bg(eventualBG)} < ${convert_bg(min_bg)}")
+            if (isHoldBasal) return holdBasal()
+            noHoldReason()
             // if 5m or 30m avg BG is rising faster than expected delta
             if (minDelta > expectedDelta && minDelta > 0 && carbsReq == 0) {
                 // if naive_eventualBG < 40, set a 30m zero temp (oref0-pump-loop will let any longer SMB zero temp run)
@@ -1556,6 +1595,9 @@ class DetermineBasalEN(
                 if (insulinReqENW != insulinReq) append(insulinReqENW).append("U→")
                 append(insulinReq).append("U, ")
             }
+
+            // No insulin needed by the low prediction, but BG is high and the low is far away: keep basal, no low temp
+            if (isHoldBasal && insulinReq <= 0.0) return holdBasal(separator = "")
 
             // Decisive-reason note (appended last via done()): the ONE reason insulinReq diverged from the
             // plain baseline correction.

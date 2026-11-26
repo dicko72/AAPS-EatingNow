@@ -52,7 +52,9 @@ data class ENConfig(
     // First meal since the EN start time, e.g. "ENW 11:30" or "bolus 07:15". null = nothing eaten yet (fasting).
     var ENFirstMeal: String? = null,
     // Setting: before the first meal, dose a rise as a waking rise, not as food
-    var FastingRise: Boolean = false
+    var FastingRise: Boolean = false,
+    // How many of the last 6 five-minute BG steps are falling, for Hold basal. null = a reading is missing.
+    var fallingSteps30m: Int? = null
 
 
     // Outside ENW
