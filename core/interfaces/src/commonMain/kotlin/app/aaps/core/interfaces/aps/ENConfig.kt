@@ -54,7 +54,10 @@ data class ENConfig(
     // Setting: before the first meal, dose a rise as a waking rise, not as food
     var FastingRise: Boolean = false,
     // How many of the last 6 five-minute BG steps are falling, for Hold basal. null = a reading is missing.
-    var fallingSteps30m: Int? = null
+    var fallingSteps30m: Int? = null,
+    // The ENW meal absorbed since the ENW start, in mg/dL: each 5 min step adds the deviation,
+    // but at least the minimum carb impact, like oref1 COB absorption. vCOB is the meal minus this.
+    var ENWAbsorbed: Double = 0.0
 
 
     // Outside ENW

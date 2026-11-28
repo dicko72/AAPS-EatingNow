@@ -608,6 +608,23 @@ open class ENPlugin(
         val ENWNetIOB = if (isENWIOBActive) tddCalculator.calculateIntervalNet(ENWStartTime, now, allowMissingData = true)?.totalAmount ?: 0.0  else 0.0
         val ENWNetIOBRemaining = if (isENWIOBActive) max(ENWNetIOBMax - ENWNetIOB, 0.0) else 0.0
 
+        // The ENW meal absorbed so far, in mg/dL, worked out the way oref1 absorbs COB: each 5 min step
+        // absorbs the deviation (BG change that insulin does not explain), but never less than the
+        // minimum carb impact, so the meal also runs out when BG stays flat.
+        var ENWAbsorbed = 0.0
+        val enwStart = ENWStartTime
+        if (ENWStarted && enwStart != null) {
+            val minCarbImpact = preferences.get(DoubleKey.ApsSmbMin5MinCarbsImpact)   // mg/dL per 5 min
+            val counted = mutableSetOf<Long>()
+            var t = enwStart
+            while (t <= now) {
+                val ad = iobCobCalculator.ads.getAutosensDataAtTime(t)
+                if (ad != null && ad.time >= enwStart && counted.add(ad.time))
+                    ENWAbsorbed += max(ad.deviation, minCarbImpact)
+                t += T.mins(5).msecs()
+            }
+        }
+
         val normalTargetBG = profile.getTargetMgdl() // profile target bg at this time
 
         // First meal since the EN start time: an ENW, meal carbs or a meal bolus. null = nothing eaten yet (fasting).
@@ -787,7 +804,8 @@ open class ENPlugin(
             stepsSinceStart = stepsSinceStart,
             ENStartCause = if (ENActive) ENStartCause else null,
             ENFirstMeal = ENFirstMeal,
-            FastingRise = preferences.get(BooleanKey.EatingNow_FastingRise)
+            FastingRise = preferences.get(BooleanKey.EatingNow_FastingRise),
+            ENWAbsorbed = Round.roundTo(ENWAbsorbed, 0.1)
         )
 
         val microBolusAllowed = constraintsChecker.isSMBModeEnabled(ConstraintObject(tempBasalFallback.not(), aapsLogger)).also { inputConstraints.copyReasons(it) }.value()

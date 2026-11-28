@@ -233,8 +233,9 @@ class DetermineBasalEN(
         consoleLog.clear()
 
         // Eating now IgnoreCOB
-        val activeCOB = if (enConfig.IgnoreCOB) 0.0 else meal_data.mealCOB
-        val activeCarbs = if (enConfig.IgnoreCOB) 0.0 else meal_data.carbs
+        // Real carbs only. The ENW meal (vCOB) is added to activeCOB / activeCarbs below, once sens is known.
+        val realCOB = if (enConfig.IgnoreCOB) 0.0 else meal_data.mealCOB
+        val realCarbs = if (enConfig.IgnoreCOB) 0.0 else meal_data.carbs
 
         var rT = RT(
             algorithm = APSResult.Algorithm.SMB,
@@ -477,6 +478,20 @@ class DetermineBasalEN(
                 adjusted_sens
                 //console.log(" (autosens ratio "+sensitivityRatio+")");
             }
+
+        // vCOB: the ENW meal fed into the COB maths, for the window only, like carbs entered at the ENW start.
+        // The meal is the whole ENW-IOB limit in carbs (limit x CR). It is absorbed like COB (ENWAbsorbed),
+        // and the insulin already given (IOB) covers it in the predictions, just as it covers real COB.
+        // Not used when real carbs are on board. It ends with the window. Nothing is stored.
+        val vCOBUnits = if (ENWActive && realCarbs == 0.0)
+            max(0.0, enConfig.ENWNetIOBMax - enConfig.ENWAbsorbed / sens)
+        else 0.0
+        val vCOB = vCOBUnits * profile.carb_ratio                                                    // g
+        val vCarbs = if (vCOB > 0.0) enConfig.ENWNetIOBMax * profile.carb_ratio else 0.0           // g, the whole meal
+        val activeCOB = realCOB + vCOB
+        val activeCarbs = realCarbs + vCarbs
+        // vCOB counts from the ENW start, like carbs entered at that time
+        val lastCarbTime = if (vCOB > 0.0) enConfig.ENWStartTime ?: meal_data.lastCarbTime else meal_data.lastCarbTime
         consoleError.add("CR:${profile.carb_ratio}")
 
         //calculate BG impact: the amount BG "should" be rising or falling based on insulin activity alone
@@ -625,8 +640,7 @@ class DetermineBasalEN(
             // if carbs * assumedCarbAbsorptionRate > remainingCATimeMin, raise it
             // so <= 90g is assumed to take 3h, and 120g=4h
             remainingCATimeMin = Math.max(remainingCATimeMin, activeCOB / assumedCarbAbsorptionRate)
-            val lastCarbAge = round((systemTime - meal_data.lastCarbTime) / 60000.0)
-            //console.error(meal_data.lastCarbTime, lastCarbAge);
+            val lastCarbAge = round((systemTime - lastCarbTime) / 60000.0)
 
             val fractionCOBAbsorbed = (activeCarbs - activeCOB) / activeCarbs
             remainingCATime = remainingCATimeMin + 1.5 * lastCarbAge / 60
@@ -679,6 +693,7 @@ class DetermineBasalEN(
         // duration (hours) = duration (5m) * 5 / 60 * 2 (to account for linear decay)
         consoleError.add("Carb Impact: $ci mg/dL per 5m; CI Duration: ${round(cid * 5 / 60 * 2, 1)} hours; remaining CI (~2h peak): ${round(remainingCIpeak, 1)} mg/dL per 5m")
         //console.error("Accel. Carb Impact:",aci,"mg/dL per 5m; ACI Duration:",round(acid*5/60*2,1),"hours");
+
         var minIOBPredBG = 999.0
         var minCOBPredBG = 999.0
         var minUAMPredBG = 999.0
@@ -1055,14 +1070,6 @@ class DetermineBasalEN(
         // min(...) propagates NaN. Pin to the floor so insulinReq / rT.insulinReq stay finite.
         if (!minPredBG.isFinite()) minPredBG = 39.0
 
-        // Extrapolated BG calculation
-        val extrapolatedDelta = if (ENWActive && enConfig.ENWDuration > 0 && enConfig.ENWNetIOBRemaining > 0 && glucose_status.delta > 0.0 && max(activeCOB, activeCarbs) == 0.0) {
-            val remainingMins = max(0, enConfig.ENWDuration - enConfig.ENWRunTime).toDouble()
-            val forecastMultiplier = min(1.0, 120.0 / enConfig.ENWDuration)
-            (remainingMins / 5.0) * forecastMultiplier * glucose_status.delta
-        } else 0.0
-        val extrapolatedBG = bg + extrapolatedDelta
-
         // Decide which BG value to use based on the delta for the insulinReq later
         val insulinReqBG = when {
             // Fasting rise: IOB prediction only, without the UAM projection, and never above the AAPS BG
@@ -1072,7 +1079,7 @@ class DetermineBasalEN(
             ENWNetIOBExceeded                  -> min(minPredBG, eventualBG)   // over budget: use AAPS safety until more insulin clearly needed
 
             // UAM++ accelerating BG rise with UAM peaking after IOB peak ⇈✓
-            UAMplusConfidence && ENWActive -> max(maxUAMPredBG, extrapolatedBG)   // front-load the declared meal
+            UAMplusConfidence && ENWActive -> max(maxUAMPredBG, eventualBG)   // eventualBG carries the declared meal (vCOB)
             UAMplusConfidence              -> max(eventualBG, bg)                 // post-window certainty: IOB-aware, no naive peak
 
             // Authorised meal rise condition is met
@@ -1083,7 +1090,7 @@ class DetermineBasalEN(
             isStuckHigh ->  (min(minPredBG, bg) + bg) * 0.5
 
             // UAM+ accelerating BG rise without prediction factors ⇈
-            deltaFastUp -> (minPredBG + extrapolatedBG + eventualBG) / 3
+            deltaFastUp -> (minPredBG + bg + eventualBG) / 3
 
             // any other rise stick to current BG for scaling ↗
             glucose_status.delta > 4 && eventualBG > target_bg -> (minPredBG + bg) * 0.5
@@ -1160,7 +1167,8 @@ class DetermineBasalEN(
 
         rT.reason.apply {
             append("Delta: ${convert_bg(glucose_status.delta)} $deltaPctS/$deltaPctL $deltaText, ")
-            append("COB: ${round(activeCOB, 1).withoutZeros()}, ")
+            append("COB: ${round(realCOB, 1).withoutZeros()}, ")
+            if (vCOB > 0.0) append("vCOB: ${round(vCOB, 0).withoutZeros()}, ")
             append("Dev: ${convert_bg(deviation.toDouble())}, ")
             append("BGI: ${convert_bg(bgi)}, ")
             // original=dosing ISF shown inline every cycle; the • EN note just names the decisive reason
@@ -1283,7 +1291,8 @@ class DetermineBasalEN(
         // BG undershoot, minus effect of zero temps until hitting min_bg, converted to grams, minus COB
         val zeroTempEffectDouble = profile.current_basal * sens * zeroTempDuration / 60
         // don't count the last 25% of COB against carbsReq
-        val COBforCarbsReq = max(0.0, activeCOB - 0.25 * activeCarbs)
+        // real carbs only: vCOB is food that may not come, so it must not hide a need for rescue carbs
+        val COBforCarbsReq = max(0.0, realCOB - 0.25 * realCarbs)
         val carbsReq = round(((bgUndershoot - zeroTempEffectDouble) / csf - COBforCarbsReq))
         val zeroTempEffect = round(zeroTempEffectDouble)
         consoleError.add("naive_eventualBG: $naive_eventualBG bgUndershoot: $bgUndershoot zeroTempDuration $zeroTempDuration zeroTempEffect: $zeroTempEffect carbsReq: $carbsReq")
@@ -1624,9 +1633,10 @@ class DetermineBasalEN(
             if (microBolusAllowed && enableSMB && (bg > threshold || isAuthorisedMealRise || isAuthorisedResistance)) {
                 // Allow the correction to fire because the rise and resistance is "Authorised"
                 // never bolus more than maxSMBBasalMinutes worth of basal
-                val mealInsulinReq = round(activeCOB / profile.carb_ratio, 3)
+                // real carbs only: with vCOB no carbs were entered, so the UAM maxBolus applies
+                val mealInsulinReq = round(realCOB / profile.carb_ratio, 3)
                 if (iob_data.iob > mealInsulinReq && iob_data.iob > 0) {
-                    consoleError.add("IOB ${iob_data.iob} > COB ${activeCOB}; mealInsulinReq = $mealInsulinReq")
+                    consoleError.add("IOB ${iob_data.iob} > COB ${realCOB}; mealInsulinReq = $mealInsulinReq")
                     consoleError.add("profile.maxUAMSMBBasalMinutes: ${profile.maxUAMSMBBasalMinutes} profile.current_basal: ${profile.current_basal}")
                     maxBolus = round(profile.current_basal * profile.maxUAMSMBBasalMinutes / 60, 1)
                 } else {
@@ -1650,18 +1660,19 @@ class DetermineBasalEN(
                         // EN boluses. Strictly enforce the standard AAPS maxBolus to slowly catch up.
                         "ENW-IOB" to maxBolusAAPS
                     }
-                    !ENWActive && UAMplusConfidence && enConfig.ENWuamPlusMaxbolus > 0 && activeCarbs == 0.0 -> {
+                    !ENWActive && UAMplusConfidence && enConfig.ENWuamPlusMaxbolus > 0 && realCarbs == 0.0 -> {
                         "ENW-OFF" to maxBolusAAPS
                     }
-                    ENWActive && UAMplusConfidence && enConfig.ENWuamPlusMaxbolus > 0 && activeCarbs == 0.0 -> {
+                    ENWActive && UAMplusConfidence && enConfig.ENWuamPlusMaxbolus > 0 && realCarbs == 0.0 -> {
                         // EN entitlement capped by the remaining budget, floored at standard size —
                         // the final bolus spends the account to exactly zero, never past it
                         "ENW-UAM+" to min(enConfig.ENWuamPlusMaxbolus, max(enConfig.ENWNetIOBRemaining, maxBolusAAPS))
                     }
-                    ENWActive && enConfig.ENWcobMaxbolus > 0 && eventualBG == lastCOBpredBG -> {
+                    ENWActive && enConfig.ENWcobMaxbolus > 0 && realCOB > 0.0 && eventualBG == lastCOBpredBG -> {
                         "ENW-COB" to min(enConfig.ENWcobMaxbolus, max(enConfig.ENWNetIOBRemaining, maxBolusAAPS))
                     }
-                    ENWActive && enConfig.ENWuamMaxbolus > 0 && eventualBG == lastUAMpredBG -> {
+                    // vCOB is not entered carbs, so a vCOB-led dose uses the UAM maxBolus
+                    ENWActive && enConfig.ENWuamMaxbolus > 0 && (eventualBG == lastUAMpredBG || (vCOB > 0.0 && eventualBG == lastCOBpredBG)) -> {
                         "ENW-UAM" to min(enConfig.ENWuamMaxbolus, max(enConfig.ENWNetIOBRemaining, maxBolusAAPS))
                     }
                     else -> {

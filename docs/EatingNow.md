@@ -68,7 +68,7 @@ Duration" minutes (or the length of the temp target). Windows that overlap join 
 | | Eating (ENW running) | Eaten / Fasting | Fasting with the fasting rule on | Off |
 |---|---|---|---|---|
 | Reacts to | almost any rise | a fast rise (delta above 6-7 mg/dL, about 0.35 mmol/L) or a UAM+ rise | same as Eaten | a fast rise, no UAM+ |
-| BG used for the dose | the highest UAM prediction (UAM+), else the higher of BG and eventual BG | an average of predictions, or eventual BG for UAM+ | the lowest IOB prediction, never above stock AAPS | stock AAPS |
+| BG used for the dose | the highest of the UAM prediction (UAM+) and eventual BG, else the higher of BG and eventual BG for a meal rise, else the lower of minPredBG and eventual BG. All of them include vCOB. | an average of predictions, or eventual BG for UAM+ | the lowest IOB prediction, never above stock AAPS | stock AAPS |
 | ISF | scaled (if ISF scaling is on) | scaled (if on) | profile ISF | scaled (if on) |
 | SMB size | the EN maxBolus settings | stock AAPS maxBolus | stock AAPS maxBolus | stock AAPS maxBolus |
 | SMB amount | the full insulinReq | half the insulinReq | half the insulinReq | half the insulinReq |
@@ -77,6 +77,25 @@ Duration" minutes (or the length of the temp target). Windows that overlap join 
 
 Notes:
 
+- **vCOB (virtual COB):** in the window, EN puts the ENW max units into the COB maths, like a carb
+  entry that was never made. Nothing is saved: no carbs in the history, Nightscout or on the client.
+  - The meal is the whole ENW max units, in grams with the CR, as if carbs were entered when the
+    window started. Example: 6 U with CR 7 is 42 g.
+  - It is absorbed like real COB: every 5 minutes it goes down by the BG rise that insulin does not
+    explain (deviation), but at least by the minimum carb impact (the oref1 "min_5m_carbimpact"
+    setting). So it also goes down slowly when BG stays flat.
+  - From there the normal COB prediction runs: COBpredBG, eventual BG and minPredBG use it, and the
+    insulin on board is taken off, so the prebolus and every SMB count. With enough insulin on board
+    the meal is covered and insulinReq goes down, as with real COB.
+  - It starts with the window. In a flat window the loop doses the meal still to come and does not
+    wait for a rise. The dose is still limited by the ENW max units and the UAM maxBolus.
+  - When the ENW max units are used up, vCOB stays in the prediction. The loop cannot give more, but
+    a meal still to come keeps the prediction up, so it zero temps less. It still zero temps when
+    the prediction shows a low.
+  - It is off when real carbs are entered (then real COB is used). It goes to 0 when the window ends.
+  - The rescue carbs warning (carbsReq) and the maxBolus choice use real carbs only. No carbs were
+    entered, so SMBs use the UAM maxBolus and UAM+ maxBolus as before. The COB maxBolus is for real
+    carbs only.
 - **When the ENW max units are used up,** the window falls back to stock AAPS dosing (stock BG choice
   and stock maxBolus).
 - **After the window ends,** dosing is much more careful. A late rise (for example fat or protein) gets
@@ -151,6 +170,7 @@ iReqBG: 9.8→11.6, insulinReq: 1.2U→2.4U, Microbolusing 1.5U. • EN: UAM+
 | `EN: ...` | EN state, see section 3. |
 | `Steps: 2482` | Phone steps since the start time. `n/a` = the counter cannot run. |
 | `ENW-IOB: 3.10/4.0` | Insulin given in the window / ENW max units. |
+| `vCOB: 32` | Virtual COB in grams: the part of the ENW meal not yet absorbed (section 3). `COB:` before it is real carbs only. |
 | `PeakIOB: 50m 104%` | When the insulin activity peaks (minutes from now, `Now`, or minus = past), and how strong it is. |
 | `iReqBG: 9.8→11.6` | BG used for the dose: stock AAPS → EN. One value when they are the same. |
 | `insulinReq: 1.2U→2.4U` | Insulin needed: stock AAPS → EN → after limits. Steps that are the same are left out. |
@@ -177,11 +197,16 @@ normal zero temp runs.
 
 Newest first. Each block matches a Discord update.
 
-### bb93363c → (not committed yet)
+### bb93363c → (not posted yet)
 
 - At a high BG, keep the scheduled basal instead of a zero temp (`• EN: Hold basal`). Only when EN is
   on, BG is not falling steadily (fewer than 5 of the last 6 steps falling) and the predicted low is
   at least the insulin peak + 15 minutes away.
+- In the window, the ENW max units work as virtual COB (`vCOB` in the reason), like carbs entered at
+  the window start. It is absorbed like real COB (at least at the minimum carb rate), the insulin on
+  board covers it, and it ends with the window. A flat window now doses the meal early instead of
+  late. This replaces the old forecast that grew the rise by the minutes left in the window.
+- Set the ENW max units from the carbs you expect (carbs ÷ CR): vCOB doses all of it.
 
 ### e002156d → 45dc36cf (not posted yet)
 
