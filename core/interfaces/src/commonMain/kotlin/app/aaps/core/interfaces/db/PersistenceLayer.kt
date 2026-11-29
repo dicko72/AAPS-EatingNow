@@ -1364,6 +1364,12 @@ interface PersistenceLayer {
      */
     suspend fun invalidateTemporaryTarget(id: Long, action: Action, source: Sources, note: String?, listValues: List<ValueWithUnit>): TransactionResult<TT>
     suspend fun insertAndCancelCurrentTemporaryTarget(temporaryTarget: TT, action: Action, source: Sources, note: String?, listValues: List<ValueWithUnit>): TransactionResult<TT>
+
+    /**
+     * End the running temporary target at [now] and insert [temporaryTarget], which starts inside it (in the past)
+     * and runs longer. Nothing is ended at the new target's own start, so the history keeps both, in order.
+     */
+    suspend fun extendCurrentTemporaryTarget(temporaryTarget: TT, now: Long, action: Action, source: Sources, note: String?, listValues: List<ValueWithUnit>): TransactionResult<TT>
     suspend fun cancelCurrentTemporaryTargetIfAny(timestamp: Long, action: Action, source: Sources, note: String?, listValues: List<ValueWithUnit>): TransactionResult<TT>
 
     /**

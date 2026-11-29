@@ -153,6 +153,10 @@ private fun NarrowChips(
         horizontalArrangement = Arrangement.spacedBy(AapsSpacing.small)
     ) {
         if (tempTargetText.isNotEmpty()) {
+            // An Eating Now target opens the Eating Now screen, where the running window can be updated
+            val chipElement =
+                if (tempTargetReason == TT.Reason.EATING_NOW || tempTargetReason == TT.Reason.EATING_NOW_PB) ElementType.EATING_NOW
+                else ElementType.TEMP_TARGET_MANAGEMENT
             TempTargetChip(
                 targetText = tempTargetText,
                 state = tempTargetState,
@@ -160,9 +164,9 @@ private fun NarrowChips(
                 reason = tempTargetReason,
                 // Takes all the remaining row width; the basal chip beside it hugs its content.
                 modifier = Modifier.weight(1f),
-                onClick = { onNavigate(NavigationRequest.Element(ElementType.TEMP_TARGET_MANAGEMENT)) },
+                onClick = { onNavigate(NavigationRequest.Element(chipElement)) },
                 sceneManaged = tempTargetSceneManaged,
-                enabled = commandsAllowed && LocalClientRole.current.allows(ElementType.TEMP_TARGET_MANAGEMENT.role)
+                enabled = commandsAllowed && LocalClientRole.current.allows(chipElement.role)
             )
         }
         // Content-width: the chip hugs "icon + rate" so it never steals space from the temp-target

@@ -63,6 +63,18 @@ An ENW starts with an Eating Now temp target, a temp target at the profile targe
 "Start ENW with COB", or a bolus of at least "Start ENW with manual bolus". It lasts "EN Window
 Duration" minutes (or the length of the temp target). Windows that overlap join into one.
 
+**Update a running window:** open the Eating Now button, or tap the ENW / ENW-PB target chip, while the
+window runs. This works on AAPSClient too. You can change the
+ENW-IOB limit and make the window longer (the length counts from the window start and cannot be made
+shorter), then press "Update window". The confirmation shows the window as it was started, with the
+insulin given so far (for example `ENW-IOB: 5.80 / 6.00 U`), then only what changes. The running Eating
+Now target ends at that moment, and a new one with the same target and reason starts at the window start
+(1 second later) for the new length. The history shows both, for example `12:00 - 12:37 37 min` and
+`12:00 - 13:30 90 min`. The window keeps its start, so the ENW-IOB count, vCOB and the prebolus carry on,
+and no new prebolus is given. A PB window cannot be changed during the prebolus phase: the update waits
+until the prebolus is given, or for at most 10 minutes. A higher limit also makes vCOB bigger, so the loop can dose more. Do not
+press Stop to get more insulin: Stop ends the window and vCOB with it.
+
 ### Dosing for a rise in each state
 
 | | Eating (ENW running) | Eaten / Fasting | Fasting with the fasting rule on | Off |
@@ -207,6 +219,9 @@ Newest first. Each block matches a Discord update.
   board covers it, and it ends with the window. A flat window now doses the meal early instead of
   late. This replaces the old forecast that grew the rise by the minutes left in the window.
 - Set the ENW max units from the carbs you expect (carbs ÷ CR): vCOB doses all of it.
+- The Eating Now button can update a running window: change the ENW-IOB limit or make the window longer
+  without going into the settings, and without a new prebolus or a new ENW-IOB count. Tapping the ENW /
+  ENW-PB target chip opens it too, also on AAPSClient.
 
 ### e002156d → 45dc36cf (not posted yet)
 

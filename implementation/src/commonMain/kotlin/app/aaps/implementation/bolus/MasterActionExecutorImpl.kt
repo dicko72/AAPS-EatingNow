@@ -493,6 +493,10 @@ class MasterActionExecutorImpl(
         // and nothing says so, so the user believes they set a target that silently does not happen.
         if (tt != null && T.mins(tt.startOffsetMinutes.toLong()).msecs() !in Constants.TEMP_TARGET_TIME_OFFSET)
             return MasterActionExecutor.PrepareResult.Error(rh.gs(CoreUiStrings.temp_target_time_too_far, T.msecs(Constants.TEMP_TARGET_TIME_OFFSET.last).hours().toInt()))
+        // Extending the running target: it must still run, with the same reason and target, and the new one must
+        // not end earlier. Checked here so the user sees the refusal before confirming.
+        if (tt != null && tt.extendRunning && extendedTempTarget(tt, persistenceLayer.getTemporaryTargetActiveAt(dateUtil.now())) == null)
+            return MasterActionExecutor.PrepareResult.Error(rh.gs(CoreUiStrings.temp_target_extend_failed))
         // Validate a profile switch up-front (the master is the authority): no active profile, or a value out of the
         // CPP hard limits, fails the whole batch before parking — mirrors the old wear-local checks.
         if (ps != null) {
@@ -864,6 +868,20 @@ class MasterActionExecutorImpl(
     /** Apply a batch TempTarget via the dialog-free domain path (mirrors onVerifiedTempTargetSet). */
     private suspend fun applyTempTarget(tt: BatchAction.TempTarget, source: Sources) {
         val reason = TT.Reason.fromString(tt.reason)
+        if (tt.extendRunning) {
+            val now = dateUtil.now()
+            // Checked again here: the running target may have changed between prepare and commit
+            val extended = extendedTempTarget(tt, persistenceLayer.getTemporaryTargetActiveAt(now)) ?: return
+            persistenceLayer.extendCurrentTemporaryTarget(
+                temporaryTarget = extended,
+                now = now,
+                action = Action.TT,
+                source = source,
+                note = tt.notes,
+                listValues = listOf(ValueWithUnit.Mgdl(tt.lowMgdl), ValueWithUnit.Minute(tt.durationMinutes))
+            )
+            return
+        }
         // duration 0 = cancel the running TT (a CANCEL_TT entry), not a 0-minute target record.
         if (tt.durationMinutes == 0) {
             persistenceLayer.cancelCurrentTemporaryTargetIfAny(
@@ -888,6 +906,23 @@ class MasterActionExecutorImpl(
             note = tt.notes,
             listValues = listOf(ValueWithUnit.Mgdl(tt.lowMgdl), ValueWithUnit.Minute(tt.durationMinutes))
         )
+    }
+
+    /**
+     * The longer target that replaces [running], or null when [tt] cannot extend it: no target runs, the reason or
+     * target differs, or the new one would end earlier. It starts 1 s after the running one, so it is the newer of
+     * the two everywhere ("the last started wins") and a follower syncing from Nightscout does not take it for the
+     * same record. [BatchAction.TempTarget.durationMinutes] counts from the running target's start.
+     */
+    private fun extendedTempTarget(tt: BatchAction.TempTarget, running: TT?): TT? {
+        running ?: return null
+        val reason = TT.Reason.fromString(tt.reason)
+        if (running.reason != reason || running.lowTarget != tt.lowMgdl || running.highTarget != tt.highMgdl) return null
+        val duration = T.mins(tt.durationMinutes.toLong()).msecs()
+        if (running.timestamp + duration < running.timestamp + running.duration || running.timestamp + duration <= dateUtil.now()) return null
+        // Whole minutes from the delayed start, so the history shows the length that was asked for. It ends the
+        // same delay later, which does not matter.
+        return TT(timestamp = running.timestamp + EXTEND_START_DELAY_MS, duration = duration, reason = reason, lowTarget = tt.lowMgdl, highTarget = tt.highMgdl)
     }
 
     /** The MERGED confirmation lines for a FIXED batch bolus/carbs — the master is the sole author (client renders these verbatim). */
@@ -1626,5 +1661,11 @@ class MasterActionExecutorImpl(
             )
             executeBolus(detailedBolusInfo, action, uelValues, note = notes, bolusCalculatorResult = null, source, onError, onSuccess)
         }
+    }
+
+    private companion object {
+
+        // An extended temp target starts this long after the one it extends (see extendedTempTarget)
+        const val EXTEND_START_DELAY_MS = 1000L
     }
 }

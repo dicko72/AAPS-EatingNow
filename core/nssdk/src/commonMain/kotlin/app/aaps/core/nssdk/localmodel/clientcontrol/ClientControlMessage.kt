@@ -232,6 +232,7 @@ data class BatchActionDto(
     val highMgdl: Double = 0.0,
     val durationMinutes: Int = 0,
     val startOffsetMinutes: Int = 0,
+    val extendRunning: Boolean = false,
     // profile_switch (also reuses [notes]; [profileName] null → active-profile switch)
     val percentage: Int = 0,
     val timeShiftHours: Int = 0,

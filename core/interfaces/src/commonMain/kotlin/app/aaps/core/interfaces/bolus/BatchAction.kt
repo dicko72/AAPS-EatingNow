@@ -43,6 +43,11 @@ sealed interface BatchAction {
     /**
      * A temp target. [startOffsetMinutes] is from now (an eating-soon/activity TT starts now even when the
      * bolus is back-dated). [reason] is the [app.aaps.core.data.model.TT.Reason] text.
+     *
+     * [extendRunning] makes the running target longer instead of starting a new one from now: the master ends
+     * the running target now and adds this one from the running target's start, for [durationMinutes] counted
+     * from that start. [startOffsetMinutes] is not used then. It must have the same reason and target as the
+     * running one and must not end earlier. Used to update a running Eating Now window.
      */
     data class TempTarget(
         val reason: String,
@@ -50,7 +55,8 @@ sealed interface BatchAction {
         val highMgdl: Double,
         val durationMinutes: Int,
         val startOffsetMinutes: Int,
-        val notes: String? = null
+        val notes: String? = null,
+        val extendRunning: Boolean = false
     ) : BatchAction
 
     /**

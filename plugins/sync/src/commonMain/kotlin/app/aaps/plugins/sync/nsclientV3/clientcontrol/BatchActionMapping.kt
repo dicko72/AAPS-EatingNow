@@ -25,7 +25,7 @@ internal fun BatchAction.toDto(): BatchActionDto = when (this) {
     is BatchAction.TempTarget          -> BatchActionDto(
         type = BatchActionDto.TYPE_TEMP_TARGET,
         reason = reason, lowMgdl = lowMgdl, highMgdl = highMgdl, durationMinutes = durationMinutes, startOffsetMinutes = startOffsetMinutes,
-        notes = notes ?: ""
+        notes = notes ?: "", extendRunning = extendRunning
     )
 
     is BatchAction.ProfileSwitch       -> BatchActionDto(
@@ -99,7 +99,7 @@ internal fun BatchActionDto.toDomain(): BatchAction? = when (type) {
         quickWizardGuid = quickWizardGuid, alarm = alarm
     )
 
-    BatchActionDto.TYPE_TEMP_TARGET           -> reason?.let { BatchAction.TempTarget(it, lowMgdl, highMgdl, durationMinutes, startOffsetMinutes, notes.ifEmpty { null }) }
+    BatchActionDto.TYPE_TEMP_TARGET           -> reason?.let { BatchAction.TempTarget(it, lowMgdl, highMgdl, durationMinutes, startOffsetMinutes, notes.ifEmpty { null }, extendRunning) }
     // An unparseable iCfg degrades to null (the master then resolves the in-force insulin or refuses) rather
     // than dropping the action — unlike INSULIN_ACTIVATE, the switch is still meaningful without it.
     BatchActionDto.TYPE_PROFILE_SWITCH        -> BatchAction.ProfileSwitch(percentage, timeShiftHours, durationMinutes, profileName, notes.ifEmpty { null }, iCfgJson.toICfgOrNull(), timestamp)

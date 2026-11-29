@@ -64,6 +64,7 @@ import app.aaps.database.transactions.CancelTherapyEventTransaction
 import app.aaps.database.transactions.CgmSourceTransaction
 import app.aaps.database.transactions.ConfirmTemporaryIdsTransaction
 import app.aaps.database.transactions.CutCarbsTransaction
+import app.aaps.database.transactions.ExtendCurrentTemporaryTargetTransaction
 import app.aaps.database.transactions.InsertAndCancelCurrentTemporaryTargetTransaction
 import app.aaps.database.transactions.InsertBolusWithTempIdTransaction
 import app.aaps.database.transactions.InsertIfNewByTimestampCarbsTransaction
@@ -2044,6 +2045,29 @@ class PersistenceLayerImpl(
             transactionResult
         } catch (e: Exception) {
             aapsLogger.error(LTag.DATABASE, "Error while inserting TemporaryTarget", e)
+            throw e
+        }
+    }
+
+    override suspend fun extendCurrentTemporaryTarget(temporaryTarget: TT, now: Long, action: Action, source: Sources, note: String?, listValues: List<ValueWithUnit>)
+        : PersistenceLayer.TransactionResult<TT> = withContext(aapsIoDispatcher) {
+        try {
+            val result = repository.runTransactionForResultSuspend(ExtendCurrentTemporaryTargetTransaction(temporaryTarget.toDb(), now))
+            val transactionResult = PersistenceLayer.TransactionResult<TT>()
+            val ueValues = mutableListOf<UE>()
+            result.inserted.forEach {
+                aapsLogger.debug(LTag.DATABASE, "Inserted TemporaryTarget from ${source.name} $it")
+                transactionResult.inserted.add(it.fromDb())
+                ueValues.add(UE(timestamp = dateUtil.now(), action = action, source = source, note = note ?: "", values = listValues))
+            }
+            result.updated.forEach {
+                aapsLogger.debug(LTag.DATABASE, "Updated TemporaryTarget from ${source.name} $it")
+                transactionResult.updated.add(it.fromDb())
+            }
+            log(ueValues)
+            transactionResult
+        } catch (e: Exception) {
+            aapsLogger.error(LTag.DATABASE, "Error while extending TemporaryTarget", e)
             throw e
         }
     }

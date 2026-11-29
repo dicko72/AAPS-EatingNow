@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import app.aaps.core.data.ui.ConfirmationLine
@@ -52,13 +53,17 @@ fun List<ConfirmationLine>.toAnnotatedString(primaryColor: Color): AnnotatedStri
         ConfirmationRole.LOOP_SUSPENDED    -> loopSuspended
         ConfirmationRole.LOOP_DISABLED     -> loopDisabled
         ConfirmationRole.LOOP_DISCONNECTED -> loopDisconnected
+        ConfirmationRole.HEADING           -> null
     }
     return buildAnnotatedString {
         this@toAnnotatedString.forEachIndexed { index, confirmationLine ->
             if (index > 0) append("\n")
             val tint = color(confirmationLine.role)
-            if (tint == null) append(confirmationLine.text)
-            else withStyle(SpanStyle(color = tint)) { append(confirmationLine.text) }
+            when {
+                confirmationLine.role == ConfirmationRole.HEADING -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(confirmationLine.text) }
+                tint == null                                      -> append(confirmationLine.text)
+                else                                              -> withStyle(SpanStyle(color = tint)) { append(confirmationLine.text) }
+            }
         }
     }
 }

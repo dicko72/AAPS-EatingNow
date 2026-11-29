@@ -11,7 +11,10 @@ package app.aaps.core.data.ui
 enum class ConfirmationRole {
 
     NORMAL, PRIMARY, BOLUS, CARBS, COB, WARNING, INFO, TEMP_TARGET, SCENE,
-    LOOP_CLOSED, LOOP_OPEN, LOOP_LGS, LOOP_SUSPENDED, LOOP_DISABLED, LOOP_DISCONNECTED
+    LOOP_CLOSED, LOOP_OPEN, LOOP_LGS, LOOP_SUSPENDED, LOOP_DISABLED, LOOP_DISCONNECTED,
+
+    // A heading over a block of lines: bold, in the normal text color, so it differs from every value line
+    HEADING
 }
 
 /**

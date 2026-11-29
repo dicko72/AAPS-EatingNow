@@ -153,7 +153,7 @@ internal fun EatingNowContent(
             ) {
                 Icon(imageVector = Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(CoreUiStrings.ok))
+                Text(stringResource(if (uiState.running != null) CoreUiStrings.eatingnow_update_window else CoreUiStrings.ok))
             }
         }
     ) { paddingValues ->
@@ -175,24 +175,25 @@ internal fun EatingNowContent(
                     modifier = Modifier.padding(vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    // Target
-                    NumberInputRow(
-                        labelRef = CoreUiStrings.temporary_target,
-                        value = uiState.target,
-                        onValueChange = onTargetChange,
-                        valueRange = targetRange,
-                        step = targetStep,
-                        valueFormat = if (uiState.units == GlucoseUnit.MGDL) NumberFormat.INTEGER else NumberFormat.DECIMAL_1,
-                        unitLabel = TextRef.Literal(uiState.units.displayLabel),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    // Target - hidden while updating a running window, which keeps its target
+                    if (uiState.running == null)
+                        NumberInputRow(
+                            labelRef = CoreUiStrings.temporary_target,
+                            value = uiState.target,
+                            onValueChange = onTargetChange,
+                            valueRange = targetRange,
+                            step = targetStep,
+                            valueFormat = if (uiState.units == GlucoseUnit.MGDL) NumberFormat.INTEGER else NumberFormat.DECIMAL_1,
+                            unitLabel = TextRef.Literal(uiState.units.displayLabel),
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
-                    // Duration
+                    // Duration. While a window runs this is the whole window length from its start.
                     NumberInputRow(
-                        labelRef = CoreUiStrings.duration,
+                        labelRef = if (uiState.running != null) CoreUiStrings.eatingnow_window_length else CoreUiStrings.duration,
                         value = uiState.durationMinutes.toDouble(),
                         onValueChange = onDurationChange,
-                        valueRange = 0.0..Constants.MAX_ENTT_DURATION,
+                        valueRange = uiState.minDurationMinutes.toDouble()..Constants.MAX_ENTT_DURATION,
                         step = 1.0,
                         valueFormat = NumberFormat.INTEGER,
                         unitLabel = CoreUiStrings.units_min,
