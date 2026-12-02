@@ -607,6 +607,13 @@ open class ENPlugin(
         val isENWIOBActive = ENWStartTime != null && ENWEndTime != null && now < ENWEndTime + T.hours(3).msecs()
         val ENWNetIOB = if (isENWIOBActive) tddCalculator.calculateIntervalNet(ENWStartTime, now, allowMissingData = true)?.totalAmount ?: 0.0  else 0.0
         val ENWNetIOBRemaining = if (isENWIOBActive) max(ENWNetIOBMax - ENWNetIOB, 0.0) else 0.0
+        // Bolus insulin given in the window, counted from the treatments. Only the prebolus test uses this:
+        // a low temp must not make a given prebolus look unfinished. The ENW-IOB limit stays on net insulin.
+        val ENWBolus = if (isENWIOBActive)
+            persistenceLayer.getBolusesFromTime(ENWStartTime, true)
+                .filter { it.type != BS.Type.PRIMING }
+                .sumOf { it.amount }
+        else 0.0
 
         // The ENW meal absorbed so far, in mg/dL, worked out the way oref1 absorbs COB: each 5 min step
         // absorbs the deviation (BG change that insulin does not explain), but never less than the
@@ -789,6 +796,7 @@ open class ENPlugin(
             ENWEndTime = ENWEndTime,
             ENWRunTime = ENWRunTime,
             ENWNetIOB = Round.roundTo(ENWNetIOB, 0.01),
+            ENWBolus = Round.roundTo(ENWBolus, 0.01),
             ENWDuration = ENWDuration,
             enwProfileScalePct = enwProfileScalePct,
             ENWsmbPct = preferences.get(IntKey.Eatingnow_enw_smb_pct),

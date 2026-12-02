@@ -72,8 +72,9 @@ Now target ends at that moment, and a new one with the same target and reason st
 (1 second later) for the new length. The history shows both, for example `12:00 - 12:37 37 min` and
 `12:00 - 13:30 90 min`. The window keeps its start, so the ENW-IOB count, vCOB and the prebolus carry on,
 and no new prebolus is given. A PB window cannot be changed during the prebolus phase: the update waits
-until the prebolus is given, or for at most 10 minutes. A higher limit also makes vCOB bigger, so the loop can dose more. Do not
-press Stop to get more insulin: Stop ends the window and vCOB with it.
+until the prebolus is given, or for at most 10 minutes. A higher limit also makes vCOB bigger, so the loop can dose more.
+When the ENW-IOB limit is reached, make the limit higher: a longer window alone gives no more EN dosing.
+Do not press Stop to get more insulin: Stop ends the window and vCOB with it.
 
 ### Dosing for a rise in each state
 
@@ -108,13 +109,22 @@ Notes:
   - The rescue carbs warning (carbsReq) and the maxBolus choice use real carbs only. No carbs were
     entered, so SMBs use the UAM maxBolus and UAM+ maxBolus as before. The COB maxBolus is for real
     carbs only.
-- **When the ENW max units are used up,** the window falls back to stock AAPS dosing (stock BG choice
-  and stock maxBolus).
+- **When the ENW max units are used up,** the temp basal stays at profile basal (the reason shows `⊘`).
+  What happens to SMBs depends on "Allow UAM maxBolus when ENWNetIOBMax is insufficient":
+  - Off: no more SMBs until the window ends or the limit is made higher.
+  - On: SMBs go on with stock AAPS dosing. The dose uses the stock BG choice, so vCOB and the UAM+ jump
+    no longer raise it, and it is given only when stock AAPS asks for insulin. The SMB is the whole
+    request, up to the stock maxBolus (`ENW-IOB maxBolus` in the reason). With this setting on, the
+    last SMB before the limit is also not cut down to the room left, so the window can end a little
+    over its limit.
 - **After the window ends,** dosing is much more careful. A late rise (for example fat or protein) gets
   stock maxBolus and a 2x temp basal. If late rises are under-dosed, look at the window duration and
   ENW max units first.
 - **Prebolus:** with a prebolus temp target, the prebolus is given as one SMB in the first 10 minutes
-  of the window, up to the AAPS max bolus.
+  of the window, up to the AAPS max bolus. The prebolus is finished when the boluses given in the window
+  (SMBs and manual boluses) reach the prebolus amount. If part of it is still missing, only that part is
+  given, not the whole prebolus again. The prebolus counts toward the ENW max units, and it never goes
+  past them, also with "Allow UAM maxBolus when ENWNetIOBMax is insufficient" on.
 - **Stuck high (resistance):** when BG stays above the high BG threshold, is not falling and no window
   is running, EN can dose on the current BG with a stronger ISF. The extra IOB is limited to about
   1.5 x the insulin peak time of basal (1 hour of basal when EN is off).
@@ -161,10 +171,10 @@ Notes:
 | ENW SMB % | 100 | Shown in the plugin values. Not used in the dosing at the moment. |
 | COB maxBolus | 0 | Max SMB in the window when the COB prediction leads. 0 = stock maxBolus. |
 | UAM maxBolus | 0 | Max SMB in the window when the UAM prediction leads. 0 = stock maxBolus. |
-| ENW max units | 0 | Max insulin in the window. When reached, the window uses stock dosing. |
+| ENW max units | 0 | Max insulin in the window. When reached, see "When the ENW max units are used up" above. |
 | PreBolus | 0 | Prebolus given with a prebolus temp target. |
 | UAM+ maxBolus | 0 (off) | Max SMB for a fast rise in the window. 0 turns UAM+ off. |
-| Allow UAM maxBolus when ENWNetIOBMax is insufficient | off | Allow the UAM+ maxBolus for a confident fast rise when ENW max units are used up. |
+| Allow UAM maxBolus when ENWNetIOBMax is insufficient | off | In the window, SMBs are not cut to the room left under ENW max units. When the units are used up, SMBs go on with stock dosing (see above). It does not check for a fast rise. |
 | Start ENW with manual bolus | 0 (off) | A pump bolus of this size or more starts a window. |
 | Start ENW with COB | 0 (off) | Carbs of this amount or more start a window. |
 
@@ -209,8 +219,22 @@ normal zero temp runs.
 
 Newest first. Each block matches a Discord update.
 
-### bb93363c → (not posted yet)
+### 7a46927f → (this commit)
 
+- The prebolus is given only once. It is finished when the boluses in the window reach the prebolus
+  amount, so a low temp before the window can no longer start a second full prebolus (bugfix).
+- If part of the prebolus is still missing, only that part is given.
+- The prebolus never goes past the ENW max units, also with "Allow UAM maxBolus when ENWNetIOBMax is
+  insufficient" on.
+- User guide: what happens when the ENW max units are used up, and what the "Allow UAM maxBolus when
+  ENWNetIOBMax is insufficient" setting really does.
+
+### 3b28a846 → 7a46927f
+
+- Loop reason shows the EN state as Fasting / Eating / Eaten, with the ENW status inside it. The
+  separate "ENW: On/Off" field is gone.
+- The `Fasting rise` note shows whenever the fasting rule is on, also when the dose is the same as AAPS.
+- New user guide for Eating Now: `docs/EatingNow.md`.
 - At a high BG, keep the scheduled basal instead of a zero temp (`• EN: Hold basal`). Only when EN is
   on, BG is not falling steadily (fewer than 5 of the last 6 steps falling) and the predicted low is
   at least the insulin peak + 15 minutes away.
@@ -222,10 +246,8 @@ Newest first. Each block matches a Discord update.
 - The Eating Now button can update a running window: change the ENW-IOB limit or make the window longer
   without going into the settings, and without a new prebolus or a new ENW-IOB count. Tapping the ENW /
   ENW-PB target chip opens it too, also on AAPSClient.
-
-### e002156d → 45dc36cf (not posted yet)
-
-- Loop reason shows the EN state as Fasting / Eating / Eaten, with the ENW status inside it.
+- When the ENW max units are used up, the temp basal stays at profile basal. If you need more insulin,
+  make the limit higher: a longer window alone gives no more EN dosing, and Stop ends vCOB.
 
 ### 0a90f814 → e002156d
 

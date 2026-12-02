@@ -36,6 +36,8 @@ data class ENConfig(
     var ENWcobMaxbolus: Double,
     var ENWuamMaxbolus: Double,
     var ENWNetIOB: Double,
+    // Bolus insulin given since the ENW start, from the treatments (also SMB and record-only, not priming)
+    var ENWBolus: Double,
     var ENWNetIOBMax: Double,
     var ENWNetIOBRemaining: Double,
     var ENWprebolus: Double,

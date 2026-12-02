@@ -459,8 +459,11 @@ class DetermineBasalEN(
         val isStuckHigh = highBGthresholdActive && isNotFalling && isNotFallingLongTerm && isShortTermStable && enConfig.minutesHigh > 30
 
         // Prebolus amounts
-        val remainingPrebolus = round((enConfig.ENWprebolus - enConfig.ENWNetIOB).coerceAtLeast(0.0) ,1)// remaining prebolus
-        val isPrebolusing = enConfig.ENWActive == TT.Reason.EATING_NOW_PB && remainingPrebolus > 0.0 && enConfig.ENWRunTime < 10 // if prebolusing
+        // The prebolus left is the prebolus minus the boluses given in the window (from the treatments).
+        // Once the boluses reach the prebolus, the prebolus is finished and only the ENW-IOB limit (net insulin) counts.
+        // Less than one bolus step left counts as finished. The prebolus SMB gives only what is left (see ENW-PB maxBolus).
+        val remainingPrebolus = (enConfig.ENWprebolus - enConfig.ENWBolus).coerceAtLeast(0.0)
+        val isPrebolusing = enConfig.ENWActive == TT.Reason.EATING_NOW_PB && remainingPrebolus >= profile.bolus_increment && enConfig.ENWRunTime < 10 // if prebolusing
 
         val UAMplusEnabled = enConfig.ENWuamPlusMaxbolus > 0.0
         val useISFscaler = (enConfig.useISFscaler) // using EN ISF Scaler
@@ -1648,8 +1651,11 @@ class DetermineBasalEN(
                 // Eating now maxBolus overrides
                 val (ENmaxBolusType, maxBolus) = when {
                     isPrebolusing -> {
-                        // Prioritize PreBolus requirements within safety limits but allow more if insulinReq is greater
-                        "ENW-PB" to min(enConfig.ENWprebolus, enConfig.SafetyMaxBolus)
+                        // Give only the prebolus that is left, so a second prebolus run cannot give the whole amount again.
+                        // Never past the ENW-IOB room, also with the override on: the limit the user set for the meal.
+                        // A limit of 0 means no limit.
+                        val prebolusMax = min(remainingPrebolus, enConfig.SafetyMaxBolus)
+                        "ENW-PB" to if (enConfig.ENWNetIOBMax > 0) min(prebolusMax, enConfig.ENWNetIOBRemaining) else prebolusMax
                     }
                     isRestrictedENW -> {
                         // peak not yet passsed so fallback to maxBolusAAPS
