@@ -8,17 +8,17 @@ import app.aaps.core.interfaces.overview.graph.TbrState
 @Preview(showBackground = true)
 @Composable
 internal fun TbrChipHighPreview() {
-    MaterialTheme { TbrChip(state = TbrState.HIGH, text = "1.20 U/h", progress = 0.4f, onClick = {}) }
+    MaterialTheme { TbrChip(state = TbrState.HIGH, onClick = {}, text = "140%", progress = 0.25f) }
 }
 
 @Preview(showBackground = true)
 @Composable
 internal fun TbrChipLowPreview() {
-    MaterialTheme { TbrChip(state = TbrState.LOW, text = "0.45 U/h", progress = 0.8f, onClick = {}) }
+    MaterialTheme { TbrChip(state = TbrState.LOW, onClick = {}, text = "0%", progress = 0.6f) }
 }
 
 @Preview(showBackground = true)
 @Composable
 internal fun TbrChipNonePreview() {
-    MaterialTheme { TbrChip(state = TbrState.NONE, text = "0.90 U/h", onClick = {}) }
+    MaterialTheme { TbrChip(state = TbrState.NONE, onClick = {}) }
 }

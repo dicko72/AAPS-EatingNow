@@ -73,7 +73,7 @@ import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.icons.IcEatingNow
 import app.aaps.core.ui.compose.icons.IcPluginOpenAPS
 import app.aaps.core.ui.compose.preference.PreferenceSubScreenDef
-import app.aaps.core.utils.MidnightUtils
+import app.aaps.core.data.time.SystemTimeZone
 import app.aaps.plugins.aps.ApsStrings
 import app.aaps.plugins.aps.R
 import app.aaps.plugins.aps.events.EventOpenAPSUpdateGui
@@ -336,7 +336,7 @@ open class ENPlugin(
         // Modified for Eating Now: 4.0 hard-limit API (iCfg.dia, diaRange/icRange/LIMIT_ISF, InterfacesStrings)
         if (!hardLimits.checkHardLimits(profile.iCfg.dia, InterfacesStrings.profile_dia, hardLimits.diaRange())) return
         if (!hardLimits.checkHardLimits(
-                profile.getIcTimeFromMidnight(MidnightUtils.secondsFromMidnight()),
+                profile.getIcTimeFromMidnight(MidnightTime.secondsFromMidnight(SystemTimeZone.current())),
                 InterfacesStrings.profile_carbs_ratio_value,
                 hardLimits.icRange()
             )
@@ -436,7 +436,7 @@ open class ENPlugin(
         val startHour = preferences.get(IntKey.Eatingnow_timestart)
         val endHour = preferences.get(IntKey.Eatingnow_timeend)
 
-        val midnightToday = MidnightTime.calc(now)
+        val midnightToday = MidnightTime.before(now, SystemTimeZone.current())
         val oneHourMs = 3_600_000L
         val oneDayMs = 86_400_000L
 

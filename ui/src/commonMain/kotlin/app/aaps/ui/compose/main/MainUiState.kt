@@ -47,16 +47,12 @@ data class MainUiState(
     val runningModeRecordId: Long = 0, // DB record ID (for scene override detection)
     // Running TBR state for chip (HIGH / LOW / NONE)
     val tbrState: TbrState = TbrState.NONE,
-    // TBR chip text: current effective basal rate (e.g. "0.90 U/h")
+    /** The TBR as a share of the profile basal, e.g. "140%", empty with no TBR */
     val tbrText: String = "",
-    // TBR chip progress: fraction of a running temp basal's duration elapsed (0 = no bar)
+    /** Share of the TBR's time that has passed, 0 with no end */
     val tbrProgress: Float = 0f,
     // SMB enabled in APS preferences — drives a small triangle marker on the running-mode chip
-    val smbEnabled: Boolean = false,
-    // QuickWizard entries for treatment bottom sheet
-    val quickWizardItems: List<QuickWizardItem> = emptyList(),
-    // Navigation-triggered dialogs
-    val showAuthFailedDialog: Boolean = false
+    val smbEnabled: Boolean = false
 )
 
 @Immutable

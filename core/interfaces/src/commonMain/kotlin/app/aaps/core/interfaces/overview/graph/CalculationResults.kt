@@ -418,7 +418,8 @@ data class TbrDisplayData(
     val state: TbrState,
     val timestamp: Long,                 // When TBR started (0 if none)
     val duration: Long,                  // TBR duration in ms (0 if none)
-    val rate: Double                     // Current effective basal rate in U/h (TBR rate if running, else profile base rate)
+    /** The running rate as a share of the profile basal, in %, or null with no TBR or a profile basal of 0 */
+    val percent: Int? = null
 )
 
 // ============================================================================
